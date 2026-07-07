@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Snake Game</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#4CAF50">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  body {
+    margin: 0;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #1a1a2e;
+    font-family: Arial, sans-serif;
+    color: #eee;
+  }
+  h1 {
+    margin-bottom: 10px;
+    color: #4CAF50;
+  }
+  #score {
+    font-size: 20px;
+    margin-bottom: 10px;
+  }
+  canvas {
+    background: #0f0f1a;
+    border: 4px solid #4CAF50;
+    border-radius: 6px;
+    display: block;
+  }
+  #gameWrapper {
+    position: relative;
+  }
+  #difficultyOverlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    padding-bottom: 30px;
+    box-sizing: border-box;
+    gap: 10px;
+    pointer-events: none;
+  }
+  #difficultyOverlay button {
+    pointer-events: auto;
+    padding: 8px 22px;
+    font-size: 15px;
+    font-weight: bold;
+    border: 2px solid currentColor;
+    border-radius: 6px;
+    background: rgba(0,0,0,0.5);
+    cursor: pointer;
+    width: 140px;
+  }
+  #easyBtn { color: #4CAF50; }
+  #normalBtn { color: #ffca28; }
+  #hardBtn { color: #ff5252; }
+  #difficultyOverlay button:hover {
+    background: rgba(255,255,255,0.15);
+  }
+  #message {
+    margin-top: 15px;
+    font-size: 22px;
+    color: #ff5252;
+    min-height: 30px;
+  }
+  #restartBtn {
+    margin-top: 10px;
+    padding: 8px 20px;
+    font-size: 16px;
+    background: #4CAF50;
+    color: white;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+    display: none;
+  }
+  #restartBtn:hover {
+    background: #45a049;
+  }
+</style>
+</head>
+<body>
+
+<h1>🐍 Snake Game</h1>
+<div id="score">Score: 0</div>
+<div id="gameWrapper">
+  <canvas id="gameCanvas" width="400" height="400"></canvas>
+  <div id="difficultyOverlay">
+    <button id="easyBtn">🟢 Easy</button>
+    <button id="normalBtn">🟡 Normal</button>
+    <button id="hardBtn">🔴 Hard</button>
+  </div>
+</div>
+<div id="message"></div>
+<button id="restartBtn">Play Again</button>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const scoreDisplay = document.getElementById('score');
+const messageDisplay = document.getElementById('message');
+const restartBtn = document.getElementById('restartBtn');
+const difficultyOverlay = document.getElementById('difficultyOverlay');
+const easyBtn = document.getElementById('easyBtn');
+const normalBtn = document.getElementById('normalBtn');
+const hardBtn = document.getElementById('hardBtn');
+
+const SPEEDS = { easy: 260, normal: 160, hard: 80 };
+let currentSpeed = SPEEDS.normal;
+let difficultyLabel = 'Normal';
+let difficultyChosen = false;
+
+const box = 20; // size of each grid cell
+const canvasSize = canvas.width; // 400
+let snake, direction, nextDirection, apple, score, gameLoop;
+let gameState = 'start'; // 'start' | 'playing' | 'over'
+
+function initGame() {
+  snake = [{ x: 8 * box, y: 8 * box }];
+  direction = null;
+  nextDirection = null;
+  score = 0;
+  gameState = 'start';
+  difficultyChosen = false;
+  scoreDisplay.textContent = 'Score: 0';
+  messageDisplay.textContent = '';
+  restartBtn.style.display = 'none';
+  difficultyOverlay.style.display = 'flex';
+  placeApple();
+  startLoop();
+  renderBoard(); // show start screen immediately
+}
+
+function startLoop() {
+  if (gameLoop) clearInterval(gameLoop);
+  gameLoop = setInterval(draw, currentSpeed);
+}
+
+function chooseDifficulty(speed, label) {
+  currentSpeed = speed;
+  difficultyLabel = label;
+  difficultyChosen = true;
+  difficultyOverlay.style.display = 'none';
+  startLoop();
+  renderBoard();
+}
+
+easyBtn.addEventListener('click', () => chooseDifficulty(SPEEDS.easy, 'Easy'));
+normalBtn.addEventListener('click', () => chooseDifficulty(SPEEDS.normal, 'Normal'));
+hardBtn.addEventListener('click', () => chooseDifficulty(SPEEDS.hard, 'Hard'));
+
+function placeApple() {
+  const maxPos = canvasSize / box;
+  let newApple;
+  // make sure apple doesn't spawn on the snake
+  do {
+    newApple = {
+      x: Math.floor(Math.random() * maxPos) * box,
+      y: Math.floor(Math.random() * maxPos) * box
+    };
+  } while (snake.some(seg => seg.x === newApple.x && seg.y === newApple.y));
+  apple = newApple;
+}
+
+const arrowKeys = ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', ' '];
+
+document.addEventListener('keydown', (e) => {
+  const key = e.key;
+
+  if (gameState === 'start' && difficultyChosen && arrowKeys.includes(key)) {
+    gameState = 'playing';
+  }
+
+  if (gameState !== 'playing') return;
+
+  if (key === 'ArrowLeft' && direction !== 'RIGHT') nextDirection = 'LEFT';
+  else if (key === 'ArrowUp' && direction !== 'DOWN') nextDirection = 'UP';
+  else if (key === 'ArrowRight' && direction !== 'LEFT') nextDirection = 'RIGHT';
+  else if (key === 'ArrowDown' && direction !== 'UP') nextDirection = 'DOWN';
+});
+
+function draw() {
+  if (gameState !== 'playing') {
+    renderBoard();
+    return;
+  }
+
+  direction = nextDirection || direction;
+  if (!direction) {
+    renderBoard();
+    return;
+  }
+
+  // calculate new head position
+  const head = { ...snake[0] };
+  if (direction === 'LEFT') head.x -= box;
+  if (direction === 'UP') head.y -= box;
+  if (direction === 'RIGHT') head.x += box;
+  if (direction === 'DOWN') head.y += box;
+
+  // check border collision -> death
+  if (head.x < 0 || head.x >= canvasSize || head.y < 0 || head.y >= canvasSize) {
+    endGame();
+    return;
+  }
+
+  // check self collision
+  if (snake.some(seg => seg.x === head.x && seg.y === head.y)) {
+    endGame();
+    return;
+  }
+
+  // check apple collision -> grow
+  const ateApple = head.x === apple.x && head.y === apple.y;
+
+  snake.unshift(head);
+  if (ateApple) {
+    score++;
+    scoreDisplay.textContent = 'Score: ' + score;
+    placeApple();
+  } else {
+    snake.pop(); // remove tail if no apple eaten (keeps same size)
+  }
+
+  renderBoard();
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawSnake() {
+  const dir = direction || 'RIGHT';
+  const n = snake.length;
+
+  // body, drawn tail-first so the head overlaps cleanly on top
+  for (let i = n - 1; i >= 1; i--) {
+    const seg = snake[i];
+    const cx = seg.x + box / 2;
+    const cy = seg.y + box / 2;
+
+    // taper the last couple of segments so the tail comes to a point
+    let scale = 1;
+    if (i === n - 1) scale = 0.55;
+    else if (i === n - 2 && n > 2) scale = 0.8;
+
+    const w = (box - 3) * scale;
+    const h = (box - 3) * scale;
+
+    ctx.fillStyle = i % 2 === 0 ? '#4CAF50' : '#43a047';
+    roundRect(cx - w / 2, cy - h / 2, w, h, w / 2.5);
+    ctx.fill();
+
+    // little scale highlight
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    roundRect(cx - w / 2 + w * 0.15, cy - h / 2 + h * 0.15, w * 0.3, h * 0.3, w * 0.15);
+    ctx.fill();
+  }
+
+  // head
+  const head = snake[0];
+  const hcx = head.x + box / 2;
+  const hcy = head.y + box / 2;
+  const hw = box - 1;
+  const hh = box - 1;
+
+  ctx.fillStyle = '#2e7d32';
+  roundRect(hcx - hw / 2, hcy - hh / 2, hw, hh, hw / 2.2);
+  ctx.fill();
+
+  // eye + tongue placement based on direction
+  let ex1, ey1, ex2, ey2, tx, ty, tdx, tdy;
+  const eo = hw * 0.22; // eye offset from center along travel axis
+  const es = hw * 0.28; // eye separation perpendicular to travel
+
+  if (dir === 'RIGHT') {
+    ex1 = hcx + eo; ey1 = hcy - es; ex2 = hcx + eo; ey2 = hcy + es;
+    tx = hcx + hw / 2; ty = hcy; tdx = 1; tdy = 0;
+  } else if (dir === 'LEFT') {
+    ex1 = hcx - eo; ey1 = hcy - es; ex2 = hcx - eo; ey2 = hcy + es;
+    tx = hcx - hw / 2; ty = hcy; tdx = -1; tdy = 0;
+  } else if (dir === 'UP') {
+    ex1 = hcx - es; ey1 = hcy - eo; ex2 = hcx + es; ey2 = hcy - eo;
+    tx = hcx; ty = hcy - hh / 2; tdx = 0; tdy = -1;
+  } else { // DOWN
+    ex1 = hcx - es; ey1 = hcy + eo; ex2 = hcx + es; ey2 = hcy + eo;
+    tx = hcx; ty = hcy + hh / 2; tdx = 0; tdy = 1;
+  }
+
+  // tongue (only flick while actively playing)
+  if (gameState === 'playing') {
+    ctx.strokeStyle = '#ff1744';
+    ctx.lineWidth = 1.5;
+    const tipX = tx + tdx * 7;
+    const tipY = ty + tdy * 7;
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(tipX, tipY);
+    ctx.moveTo(tipX, tipY);
+    ctx.lineTo(tipX + tdy * 2.5 - tdx * 1.5, tipY + tdx * 2.5 - tdy * 1.5);
+    ctx.moveTo(tipX, tipY);
+    ctx.lineTo(tipX - tdy * 2.5 - tdx * 1.5, tipY - tdx * 2.5 - tdy * 1.5);
+    ctx.stroke();
+  }
+
+  // eyes (white with black pupil)
+  [[ex1, ey1], [ex2, ey2]].forEach(([ex, ey]) => {
+    ctx.fillStyle = 'white';
+    ctx.beginPath();
+    ctx.arc(ex, ey, hw * 0.13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'black';
+    ctx.beginPath();
+    ctx.arc(ex + tdx * 1, ey + tdy * 1, hw * 0.06, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+function drawApple(cx, cy) {
+  const r = box / 2 - 2;
+
+  // apple body (slightly heart-shaped: two lobes + point at bottom)
+  ctx.fillStyle = '#e53935';
+  ctx.beginPath();
+  ctx.arc(cx - r * 0.5, cy - r * 0.15, r * 0.68, 0, Math.PI * 2);
+  ctx.arc(cx + r * 0.5, cy - r * 0.15, r * 0.68, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(cx - r * 1.05, cy);
+  ctx.lineTo(cx + r * 1.05, cy);
+  ctx.lineTo(cx, cy + r * 1.15);
+  ctx.closePath();
+  ctx.fill();
+
+  // shine highlight
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(cx - r * 0.35, cy - r * 0.35, r * 0.22, r * 0.14, -0.6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // stem
+  ctx.strokeStyle = '#5d4037';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - r * 0.9);
+  ctx.lineTo(cx + 1, cy - r * 1.5);
+  ctx.stroke();
+
+  // leaf
+  ctx.fillStyle = '#43a047';
+  ctx.beginPath();
+  ctx.ellipse(cx + r * 0.6, cy - r * 1.25, r * 0.45, r * 0.22, -0.5, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function renderBoard() {
+  // background
+  ctx.fillStyle = '#0f0f1a';
+  ctx.fillRect(0, 0, canvasSize, canvasSize);
+
+  // apple
+  drawApple(apple.x + box / 2, apple.y + box / 2);
+
+  // snake
+  drawSnake();
+
+  // start screen overlay
+  if (gameState === 'start') {
+    ctx.fillStyle = 'rgba(15, 15, 26, 0.85)';
+    ctx.fillRect(0, 0, canvasSize, canvasSize);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#66ff66';
+    ctx.font = 'bold 32px Arial';
+    ctx.fillText('SNAKE', canvasSize / 2, canvasSize / 2 - 60);
+
+    ctx.fillStyle = '#eee';
+    ctx.font = '16px Arial';
+    if (!difficultyChosen) {
+      ctx.fillText('Choose a difficulty below', canvasSize / 2, canvasSize / 2 - 20);
+    } else {
+      ctx.fillStyle = '#ffca28';
+      ctx.font = 'bold 16px Arial';
+      ctx.fillText('Difficulty: ' + difficultyLabel, canvasSize / 2, canvasSize / 2 - 20);
+      ctx.fillStyle = '#eee';
+      ctx.font = '16px Arial';
+      ctx.fillText('Press an arrow key to start', canvasSize / 2, canvasSize / 2 + 5);
+    }
+  }
+}
+
+function endGame() {
+  gameState = 'over';
+  clearInterval(gameLoop);
+  messageDisplay.textContent = '💥 Game Over! Final Score: ' + score;
+  restartBtn.style.display = 'inline-block';
+}
+
+restartBtn.addEventListener('click', initGame);
+
+initGame();
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('service-worker.js').catch(() => {
+      // ignore registration errors (e.g. when opened directly from disk)
+    });
+  });
+}
+
+</script>
+</body>
+</html>
